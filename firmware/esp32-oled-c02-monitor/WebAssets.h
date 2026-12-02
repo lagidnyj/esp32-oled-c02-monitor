@@ -1,0 +1,267 @@
+#pragma once
+
+static const char WEB_INDEX_HTML[] = R"SCDHTML(<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CO₂ монітор</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-l="0">
+<main>
+  <header>
+    <h1>CO₂ монітор</h1>
+    <span id="st" class="dot" title="зв'язок з пристроєм"></span>
+  </header>
+
+  <section class="card hero">
+    <div id="cat">😺</div>
+    <div>
+      <div class="val"><span id="co2">—</span><small>ppm</small></div>
+      <div id="lvl">чекаю дані</div>
+    </div>
+  </section>
+  <div class="bar"><i id="mark"></i></div>
+
+  <section class="row">
+    <div class="card"><div class="lbl">Температура</div><div class="num"><span id="t">—</span><small>°C</small></div></div>
+    <div class="card"><div class="lbl">Вологість</div><div class="num"><span id="h">—</span><small>%</small></div></div>
+  </section>
+
+  <section class="card">
+    <div class="lbl">CO₂ за сеанс</div>
+    <canvas id="chart"></canvas>
+  </section>
+
+  <section class="card alt">
+    <label class="lbl" for="alt">Висота над рівнем моря, м</label>
+    <input id="alt" type="number" min="0" max="3000" step="1" inputmode="numeric">
+    <button id="save">Зберегти</button>
+    <div id="msg"></div>
+  </section>
+</main>
+
+<script>
+const API = '/api/data';       // GET  -> {"co2":612,"t":22.4,"h":41.3,"alt":185}
+const API_ALT = '/api/altitude'; // POST <- {"alt":185}
+const EVERY = 5000;            // мс, період опитування
+const MAX = 720;               // точок в історії (~1 год при 5 с)
+
+const $ = id => document.getElementById(id);
+const hist = [];
+
+const LEVELS = [
+  [800,  0, '😺', 'Повітря чудове'],
+  [1200, 1, '😐', 'Нормально'],
+  [1600, 2, '😾', 'Душнувато, час провітрити'],
+  [1e9,  3, '🙀', 'Погано, відкрийте вікно']
+];
+
+function show(d) {
+  const [, l, face, text] = LEVELS.find(x => d.co2 < x[0]);
+  document.body.dataset.l = l;
+  $('cat').textContent = face;
+  $('lvl').textContent = text;
+  $('co2').textContent = Math.round(d.co2);
+  $('t').textContent = d.t.toFixed(1);
+  $('h').textContent = Math.round(d.h);
+  $('mark').style.left = Math.min(100, Math.max(0, (d.co2 - 400) / 16)) + '%';
+  if (document.activeElement !== $('alt') && d.alt != null) $('alt').value = d.alt;
+}
+
+async function poll() {
+  try {
+    const r = await fetch(API, { cache: 'no-store' });
+    const d = await r.json();
+    $('st').className = 'dot ok';
+    show(d);
+    hist.push(d.co2);
+    if (hist.length > MAX) hist.shift();
+    draw();
+  } catch {
+    $('st').className = 'dot';
+  }
+}
+
+function draw() {
+  const cv = $('chart'), k = devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * k; cv.height = h * k;
+  const g = cv.getContext('2d');
+  g.scale(k, k);
+  if (hist.length < 2) return;
+
+  const lo = Math.min(400, ...hist), hi = Math.max(1000, ...hist);
+  const x = i => i / (hist.length - 1) * w;
+  const y = v => h - 4 - (v - lo) / (hi - lo) * (h - 8);
+  const col = getComputedStyle(document.body).getPropertyValue('--c');
+
+  g.strokeStyle = '#262c36';
+  g.fillStyle = '#8a93a1';
+  g.font = '11px system-ui';
+  [800, 1200].forEach(v => {
+    if (v > hi) return;
+    g.beginPath(); g.moveTo(0, y(v)); g.lineTo(w, y(v)); g.stroke();
+    g.fillText(v, 2, y(v) - 3);
+  });
+
+  g.beginPath();
+  hist.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(0, y(v)));
+  g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+  g.lineTo(w, h); g.lineTo(0, h); g.closePath();
+  g.globalAlpha = .12; g.fillStyle = col; g.fill();
+}
+
+$('save').onclick = async () => {
+  const alt = parseInt($('alt').value, 10);
+  if (isNaN(alt) || alt < 0 || alt > 3000) { $('msg').textContent = 'Введіть висоту від 0 до 3000 м'; return; }
+  try {
+    const r = await fetch(API_ALT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ alt })
+    });
+    if (!r.ok) throw 0;
+    $('msg').textContent = 'Збережено';
+  } catch {
+    $('msg').textContent = 'Не вдалося зберегти';
+  }
+};
+
+addEventListener('resize', draw);
+poll();
+setInterval(poll, EVERY);
+</script>
+</body>
+</html>
+)SCDHTML";
+
+static const char WEB_STYLE_CSS[] = R"SCDCSS(:root {
+  --bg: #0e1116;
+  --card: #171b22;
+  --line: #262c36;
+  --text: #e6e9ee;
+  --dim: #8a93a1;
+  --c: #4ade80;
+}
+body[data-l="1"] { --c: #facc15; }
+body[data-l="2"] { --c: #fb923c; }
+body[data-l="3"] { --c: #f87171; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+  display: grid;
+  gap: 14px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f87171;
+}
+.dot.ok { background: #4ade80; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-color: var(--c);
+  transition: border-color .4s;
+}
+
+#cat {
+  font-size: 4.5rem;
+  line-height: 1;
+  user-select: none;
+}
+
+.val { font-size: 3.6rem; font-weight: 700; line-height: 1; color: var(--c); transition: color .4s; }
+.val small { font-size: 1rem; font-weight: 400; color: var(--dim); margin-left: 6px; }
+#lvl { margin-top: 6px; color: var(--dim); }
+
+.bar {
+  position: relative;
+  height: 6px;
+  margin: 18px 0 2px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #4ade80 0%, #facc15 35%, #fb923c 60%, #f87171 100%);
+}
+.bar i {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  transition: left .5s;
+}
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+.lbl { color: var(--dim); font-size: .85rem; }
+.num { font-size: 1.9rem; font-weight: 600; }
+.num small { font-size: .9rem; color: var(--dim); margin-left: 3px; }
+
+canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
+
+.alt { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.alt label { flex: 1 1 100%; }
+.alt input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.alt button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--c);
+  color: #0e1116;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.alt input:focus-visible,
+.alt button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#msg { flex: 1 1 100%; min-height: 1.2em; font-size: .85rem; color: var(--dim); }
+
+@media (max-width: 420px) {
+  #cat { font-size: 3.4rem; }
+  .val { font-size: 2.8rem; }
+}
+)SCDCSS";
