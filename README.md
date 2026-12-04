@@ -62,7 +62,11 @@ low-power periodic measurement starts after reboot. If no temperature-offset
 override is stored, the firmware reads the sensor's current offset while idle.
 The page polls every 30 seconds and records only readings with a new sensor
 sample timestamp, keeping up to 120 points (about one hour). Links at the
-bottom of the page open the LittleFS file browser and Wi-Fi setup.
+bottom of the page open the LittleFS file browser and Wi-Fi setup. The API also
+returns `deviceUptime`, `clockSynchronized`, and `deviceTime` (UTC Unix seconds
+when synchronized), so the page can show the device clock and estimate reading
+freshness. The green dot means the API responded; sensor data is marked stale
+if no new reading arrives within 45 seconds.
 
 ### Adjusting the SCD40 temperature offset
 

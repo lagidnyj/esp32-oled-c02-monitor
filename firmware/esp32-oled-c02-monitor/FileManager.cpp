@@ -156,27 +156,39 @@ void handleOtaUploadComplete() {
 
 void handleTelemetry() {
   server.sendHeader("Cache-Control", "no-store");
+  DynamicJsonDocument response(512);
   if (!telemetryAvailable) {
-    server.send(503, "application/json",
-                "{\"error\":\"Sensor data is not available yet.\"}");
-    return;
+    response["error"] = "Sensor data is not available yet.";
+    response["sensorAvailable"] = false;
+  } else {
+    const DeserializationError parseError =
+        deserializeJson(response, telemetryJson);
+    if (parseError) {
+      server.send(500, "application/json",
+                  "{\"error\":\"Could not prepare sensor data.\"}");
+      return;
+    }
+    response["sensorAvailable"] = true;
+    response["sampledAt"] = telemetrySampledAt;
+    float temperatureOffsetC = 0.0f;
+    if (Scd40Sensor::getTemperatureOffset(temperatureOffsetC)) {
+      response["temperatureOffset"] = temperatureOffsetC;
+    }
   }
-  DynamicJsonDocument response(256);
-  const DeserializationError parseError =
-      deserializeJson(response, telemetryJson);
-  if (parseError) {
-    server.send(500, "application/json",
-                "{\"error\":\"Could not prepare sensor data.\"}");
-    return;
+
+  response["deviceUptime"] = millis();
+  uint64_t unixTimeSeconds = 0;
+  const bool clockSynchronized =
+      NetworkService::getSynchronizedUnixTime(unixTimeSeconds);
+  response["clockSynchronized"] = clockSynchronized;
+  if (clockSynchronized) {
+    response["deviceTime"] = unixTimeSeconds;
   }
-  response["sampledAt"] = telemetrySampledAt;
-  float temperatureOffsetC = 0.0f;
-  if (Scd40Sensor::getTemperatureOffset(temperatureOffsetC)) {
-    response["temperatureOffset"] = temperatureOffsetC;
-  }
+
   String responseJson;
   serializeJson(response, responseJson);
-  server.send(200, "application/json", responseJson);
+  server.send(telemetryAvailable ? 200 : 503, "application/json",
+              responseJson);
 }
 
 void handleAltitudeUpdate() {

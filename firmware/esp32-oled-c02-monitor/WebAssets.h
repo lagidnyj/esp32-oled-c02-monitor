@@ -12,7 +12,11 @@ static const char WEB_INDEX_HTML[] = R"SCDHTML(<!doctype html>
 <main>
   <header>
     <h1>CO₂ монітор</h1>
-    <span id="st" class="dot" title="зв'язок з пристроєм"></span>
+    <div class="status">
+      <span id="fresh" class="fresh">Очікую дані датчика</span>
+      <span id="clock" class="clock" title="Час пристрою (UTC)">Час не синхр.</span>
+      <span id="st" class="dot" title="Зв'язок з API"></span>
+    </div>
   </header>
 
   <section class="card hero">
@@ -60,10 +64,16 @@ const API_ALT = '/api/altitude'; // POST <- {"alt":185}
 const API_OFFSET = '/api/temperature-offset'; // POST <- {"offset":2.4}
 const EVERY = 30000;           // мс, період опитування
 const MAX = 120;               // точок в історії (~1 год при 30 с)
+const SAMPLE_INTERVAL = 30000;
+const STALE_GRACE = 15000;
 
 const $ = id => document.getElementById(id);
 const hist = [];
 let lastSampledAt = null;
+let sampleAgeAtResponse = null;
+let sampleResponseAt = 0;
+let deviceTimeAtResponse = null;
+let deviceTimeResponseAt = 0;
 
 const LEVELS = [
   [800,  0, '😺', 'Повітря чудове'],
@@ -88,19 +98,81 @@ function show(d) {
 }
 
 async function poll() {
+  let r;
   try {
-    const r = await fetch(API, { cache: 'no-store' });
-    const d = await r.json();
-    $('st').className = 'dot ok';
-    show(d);
+    r = await fetch(API, { cache: 'no-store' });
+  } catch {
+    $('st').className = 'dot';
+    $('fresh').textContent = 'API недоступний';
+    return;
+  }
+
+  $('st').className = 'dot ok';
+  let d;
+  try {
+    d = await r.json();
+  } catch {
+    $('fresh').textContent = 'Некоректна відповідь API';
+    return;
+  }
+
+  if (d.clockSynchronized && Number.isFinite(d.deviceTime)) {
+    deviceTimeAtResponse = d.deviceTime * 1000;
+    deviceTimeResponseAt = performance.now();
+  } else {
+    deviceTimeAtResponse = null;
+  }
+
+  if (!r.ok || d.sensorAvailable === false || d.co2 == null) {
+    updateStatus();
+    if (sampleAgeAtResponse === null) {
+      $('fresh').textContent = d.error || 'Очікую перше вимірювання';
+    }
+    return;
+  }
+
+  show(d);
+  if (Number.isFinite(d.sampledAt) && Number.isFinite(d.deviceUptime)) {
+    const now = performance.now();
+    sampleAgeAtResponse = (d.deviceUptime - d.sampledAt) >>> 0;
+    sampleResponseAt = now;
     if (d.sampledAt !== lastSampledAt) {
       hist.push(d.co2);
       if (hist.length > MAX) hist.shift();
       lastSampledAt = d.sampledAt;
       draw();
     }
-  } catch {
-    $('st').className = 'dot';
+  }
+  updateStatus();
+}
+
+function updateStatus() {
+  const now = performance.now();
+  if (deviceTimeAtResponse === null) {
+    $('clock').textContent = 'Час не синхр.';
+  } else {
+    const currentTime = deviceTimeAtResponse + now - deviceTimeResponseAt;
+    $('clock').textContent = new Date(currentTime).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      timeZone: 'UTC'
+    }) + ' UTC';
+  }
+
+  if (sampleAgeAtResponse === null) return;
+  const age = sampleAgeAtResponse + now - sampleResponseAt;
+  const fresh = $('fresh');
+  if (age > SAMPLE_INTERVAL + STALE_GRACE) {
+    fresh.className = 'fresh stale';
+    fresh.textContent = `Дані застаріли · ${Math.floor(age / 1000)} с`;
+  } else if (age > SAMPLE_INTERVAL) {
+    fresh.className = 'fresh';
+    fresh.textContent =
+      `Затримка · stale через ${Math.ceil((SAMPLE_INTERVAL + STALE_GRACE - age) / 1000)} с`;
+  } else {
+    fresh.className = 'fresh ok';
+    fresh.textContent = `Нове вимірювання ~${Math.ceil((SAMPLE_INTERVAL - age) / 1000)} с`;
   }
 }
 
@@ -172,6 +244,7 @@ $('saveTemperatureOffset').onclick = async () => {
 addEventListener('resize', draw);
 poll();
 setInterval(poll, EVERY);
+setInterval(updateStatus, 1000);
 </script>
 </body>
 </html>
@@ -213,6 +286,18 @@ header {
 }
 
 h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fresh,
+.clock { color: var(--dim); font-size: .72rem; }
+.fresh { max-width: 140px; text-align: right; }
+.clock { white-space: nowrap; }
+.fresh.ok { color: #4ade80; }
+.fresh.stale { color: #f87171; }
 
 .dot {
   width: 10px;
@@ -312,5 +397,9 @@ canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 @media (max-width: 420px) {
   #cat { font-size: 3.4rem; }
   .val { font-size: 2.8rem; }
+  .status { gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
+  .fresh { flex-basis: 100%; }
+  .fresh,
+  .clock { font-size: .65rem; }
 }
 )SCDCSS";

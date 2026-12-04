@@ -17,7 +17,7 @@ constexpr uint16_t MAX_SENSOR_ALTITUDE_METERS = 3000;
 constexpr uint16_t MAX_TEMPERATURE_OFFSET_TENTHS = 200;
 constexpr char ALTITUDE_PREFERENCES_NAMESPACE[] = "scd40-settings";
 constexpr char ALTITUDE_PREFERENCES_KEY[] = "altitude";
-constexpr char TEMPERATURE_OFFSET_PREFERENCES_KEY[] = "temp_offset_tenths";
+constexpr char TEMPERATURE_OFFSET_PREFERENCES_KEY[] = "temp_off_t";
 
 SensirionI2cScd4x scd4x;
 Preferences preferences;

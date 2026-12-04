@@ -274,6 +274,13 @@ bool isConnecting() {
          millis() - wifiConnectStartedAt < WIFI_CONNECT_TIMEOUT_MS;
 }
 
+bool getSynchronizedUnixTime(uint64_t& unixTimeSeconds) {
+  const time_t currentTime = time(nullptr);
+  if (currentTime < MIN_VALID_TIME) return false;
+  unixTimeSeconds = static_cast<uint64_t>(currentTime);
+  return true;
+}
+
 bool saveWifiCredentials(const String& ssid, const String& password,
                          String& error) {
   if (ssid.length() == 0 || ssid.length() > 32) {
