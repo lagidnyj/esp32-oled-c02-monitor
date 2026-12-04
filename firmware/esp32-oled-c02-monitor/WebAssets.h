@@ -38,19 +38,41 @@ static const char WEB_INDEX_HTML[] = R"SCDHTML(<!doctype html>
     <canvas id="chart"></canvas>
   </section>
 
-  <section class="card alt">
-    <label class="lbl" for="alt">Висота над рівнем моря, м</label>
-    <input id="alt" type="number" min="0" max="3000" step="1" inputmode="numeric">
-    <button id="save">Зберегти</button>
-    <div id="msg"></div>
-  </section>
+  <div class="control-grid">
+    <section class="card alt">
+      <label class="lbl" for="alt">Висота над рівнем моря, м</label>
+      <input id="alt" type="number" min="0" max="3000" step="1" inputmode="numeric">
+      <button id="save">Зберегти</button>
+      <div id="msg"></div>
+    </section>
 
-  <section class="card alt">
-    <label class="lbl" for="temperatureOffset">Температурна компенсація, °C</label>
-    <input id="temperatureOffset" type="number" min="0" max="20" step="0.1" inputmode="decimal">
-    <button id="saveTemperatureOffset">Зберегти</button>
-    <div id="temperatureOffsetMsg"></div>
-  </section>
+    <section class="card screen-card">
+      <div class="lbl">Екран OLED</div>
+      <label class="oled-toggle">
+        <input id="oledToggle" type="checkbox" checked
+               aria-label="Увімкнути або вимкнути OLED екран">
+        <span class="toggle-ui" aria-hidden="true"></span>
+        <span id="oledState">Увімкнено</span>
+      </label>
+      <div id="oledMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card alt">
+      <label class="lbl" for="temperatureOffset">Температурна компенсація, °C</label>
+      <input id="temperatureOffset" type="number" min="0" max="20" step="0.1" inputmode="decimal">
+      <button id="saveTemperatureOffset">Зберегти</button>
+      <div id="temperatureOffsetMsg"></div>
+    </section>
+
+    <section class="card copilot-card">
+      <span class="copilot-icon" aria-hidden="true">✦</span>
+      <div>
+        <div class="lbl">Авторство</div>
+        <p>Проєкт створено за допомогою</p>
+        <a href="https://github.com/features/copilot">GitHub Copilot</a>
+      </div>
+    </section>
+  </div>
 
   <nav class="links">
     <a href="/fs">LittleFS files</a>
@@ -62,6 +84,7 @@ static const char WEB_INDEX_HTML[] = R"SCDHTML(<!doctype html>
 const API = '/api/data';       // GET  -> telemetry + optional alt, temperatureOffset, sampledAt
 const API_ALT = '/api/altitude'; // POST <- {"alt":185}
 const API_OFFSET = '/api/temperature-offset'; // POST <- {"offset":2.4}
+const API_OLED = '/api/oled'; // POST <- {"enabled":true}
 const EVERY = 30000;           // мс, період опитування
 const MAX = 120;               // точок в історії (~1 год при 30 с)
 const SAMPLE_INTERVAL = 30000;
@@ -74,6 +97,8 @@ let sampleAgeAtResponse = null;
 let sampleResponseAt = 0;
 let deviceTimeAtResponse = null;
 let deviceTimeResponseAt = 0;
+let oledEnabled = true;
+let oledRequestPending = false;
 
 const LEVELS = [
   [800,  0, '😺', 'Повітря чудове'],
@@ -95,6 +120,12 @@ function show(d) {
   if (document.activeElement !== $('temperatureOffset') && d.temperatureOffset != null) {
     $('temperatureOffset').value = Number(d.temperatureOffset).toFixed(1);
   }
+}
+
+function setOledState(enabled) {
+  oledEnabled = enabled;
+  $('oledToggle').checked = enabled;
+  $('oledState').textContent = enabled ? 'Увімкнено' : 'Вимкнено';
 }
 
 async function poll() {
@@ -121,6 +152,11 @@ async function poll() {
     deviceTimeResponseAt = performance.now();
   } else {
     deviceTimeAtResponse = null;
+  }
+
+  if (typeof d.oledEnabled === 'boolean' && !oledRequestPending &&
+      document.activeElement !== $('oledToggle')) {
+    setOledState(d.oledEnabled);
   }
 
   if (!r.ok || d.sensorAvailable === false || d.co2 == null) {
@@ -241,6 +277,29 @@ $('saveTemperatureOffset').onclick = async () => {
   }
 };
 
+$('oledToggle').addEventListener('change', async () => {
+  const previous = oledEnabled;
+  const enabled = $('oledToggle').checked;
+  oledRequestPending = true;
+  $('oledMsg').textContent = 'Застосовую...';
+  try {
+    const r = await fetch(API_OLED, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled })
+    });
+    const d = await r.json();
+    if (!r.ok || typeof d.enabled !== 'boolean') throw 0;
+    setOledState(d.enabled);
+    $('oledMsg').textContent = d.enabled ? 'Екран увімкнено' : 'Екран вимкнено';
+  } catch {
+    setOledState(previous);
+    $('oledMsg').textContent = 'Не вдалося змінити стан екрана';
+  } finally {
+    oledRequestPending = false;
+  }
+});
+
 addEventListener('resize', draw);
 poll();
 setInterval(poll, EVERY);
@@ -359,6 +418,80 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
 
 canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 
+.control-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.screen-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.oled-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.oled-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.toggle-ui {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: #4b5563;
+  transition: background .2s;
+}
+.toggle-ui::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform .2s;
+}
+.oled-toggle input:checked + .toggle-ui { background: #4ade80; }
+.oled-toggle input:checked + .toggle-ui::after { transform: translateX(20px); }
+.oled-toggle input:focus-visible + .toggle-ui {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+#oledMsg {
+  min-height: 1.2em;
+  color: var(--dim);
+  font-size: .85rem;
+}
+
+.copilot-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.copilot-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #272d38;
+  color: #e6e9ee;
+  font-size: 1.4rem;
+}
+.copilot-card p { margin: 4px 0; color: var(--dim); font-size: .9rem; }
+.copilot-card a { color: var(--text); }
+
 .links {
   display: flex;
   justify-content: center;
@@ -397,6 +530,7 @@ canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 @media (max-width: 420px) {
   #cat { font-size: 3.4rem; }
   .val { font-size: 2.8rem; }
+  .control-grid { grid-template-columns: 1fr; }
   .status { gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
   .fresh { flex-basis: 100%; }
   .fresh,

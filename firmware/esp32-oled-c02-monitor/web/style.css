@@ -107,6 +107,80 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
 
 canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 
+.control-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.screen-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.oled-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.oled-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.toggle-ui {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: #4b5563;
+  transition: background .2s;
+}
+.toggle-ui::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  content: "";
+  transition: transform .2s;
+}
+.oled-toggle input:checked + .toggle-ui { background: #4ade80; }
+.oled-toggle input:checked + .toggle-ui::after { transform: translateX(20px); }
+.oled-toggle input:focus-visible + .toggle-ui {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+#oledMsg {
+  min-height: 1.2em;
+  color: var(--dim);
+  font-size: .85rem;
+}
+
+.copilot-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.copilot-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #272d38;
+  color: #e6e9ee;
+  font-size: 1.4rem;
+}
+.copilot-card p { margin: 4px 0; color: var(--dim); font-size: .9rem; }
+.copilot-card a { color: var(--text); }
+
 .links {
   display: flex;
   justify-content: center;
@@ -145,6 +219,7 @@ canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 @media (max-width: 420px) {
   #cat { font-size: 3.4rem; }
   .val { font-size: 2.8rem; }
+  .control-grid { grid-template-columns: 1fr; }
   .status { gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 160px; }
   .fresh { flex-basis: 100%; }
   .fresh,

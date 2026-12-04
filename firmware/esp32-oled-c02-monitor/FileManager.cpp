@@ -10,6 +10,7 @@
 
 #include "AppConfig.h"
 #include "NetworkService.h"
+#include "OledDisplay.h"
 #include "Scd40Sensor.h"
 #include "WebAssets.h"
 
@@ -177,6 +178,7 @@ void handleTelemetry() {
   }
 
   response["deviceUptime"] = millis();
+  response["oledEnabled"] = OledDisplay::isEnabled();
   uint64_t unixTimeSeconds = 0;
   const bool clockSynchronized =
       NetworkService::getSynchronizedUnixTime(unixTimeSeconds);
@@ -189,6 +191,27 @@ void handleTelemetry() {
   serializeJson(response, responseJson);
   server.send(telemetryAvailable ? 200 : 503, "application/json",
               responseJson);
+}
+
+void handleOledUpdate() {
+  DynamicJsonDocument request(64);
+  const DeserializationError parseError =
+      deserializeJson(request, server.arg("plain"));
+  if (parseError || !request["enabled"].is<bool>()) {
+    server.send(400, "application/json",
+                "{\"error\":\"Request body must contain a boolean enabled.\"}");
+    return;
+  }
+
+  if (!OledDisplay::setEnabled(request["enabled"].as<bool>())) {
+    server.send(503, "application/json",
+                "{\"error\":\"OLED is not initialized.\"}");
+    return;
+  }
+
+  server.send(200, "application/json",
+              String("{\"enabled\":") +
+                  (OledDisplay::isEnabled() ? "true}" : "false}"));
 }
 
 void handleAltitudeUpdate() {
@@ -452,6 +475,7 @@ void begin() {
   server.on("/data", HTTP_GET, handleTelemetry);
   server.on("/fdata", HTTP_GET, handleTelemetry);
   server.on("/api/data", HTTP_GET, handleTelemetry);
+  server.on("/api/oled", HTTP_POST, handleOledUpdate);
   server.on("/api/altitude", HTTP_POST, handleAltitudeUpdate);
   server.on("/api/temperature-offset", HTTP_POST,
             handleTemperatureOffsetUpdate);

@@ -67,6 +67,12 @@ returns `deviceUptime`, `clockSynchronized`, and `deviceTime` (UTC Unix seconds
 when synchronized), so the page can show the device clock and estimate reading
 freshness. The green dot means the API responded; sensor data is marked stale
 if no new reading arrives within 45 seconds.
+The settings area also provides an OLED on/off switch. `POST /api/oled` accepts
+`{"enabled":true}` or `{"enabled":false}`, and `GET /api/data` reports the
+current `oledEnabled` state. The display turns on at every boot; switching it
+off only enables U8g2 power-save and does not stop sensor readings, Wi-Fi, or
+cloud reporting. This on/off choice is temporary and is not saved across
+restarts.
 
 ### Adjusting the SCD40 temperature offset
 

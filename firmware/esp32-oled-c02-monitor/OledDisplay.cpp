@@ -25,6 +25,8 @@ U8G2_SSD1306_72X40_ER_F_SW_I2C display(
 uint8_t currentPage = 0;
 uint32_t lastPageAt = 0;
 bool initialized = false;
+bool enabled = true;
+Scd40Sensor::Reading latestReading;
 
 void drawCentered(const char* text, uint8_t baseline) {
   const int16_t width = display.getStrWidth(text);
@@ -136,14 +138,19 @@ void begin() {
     return;
   }
   initialized = true;
+  enabled = true;
+  display.setPowerSave(0);
   lastPageAt = millis();
-  showPage(Scd40Sensor::Reading{});
+  latestReading = Scd40Sensor::Reading{};
+  showPage(latestReading);
 #endif
 }
 
 void loop(const Scd40Sensor::Reading& reading) {
 #if OLED_DISPLAY_ENABLED
   if (!initialized) return;
+  latestReading = reading;
+  if (!enabled) return;
 
   const uint32_t now = millis();
   if (now - lastPageAt < PAGE_INTERVAL_MS) return;
@@ -154,6 +161,32 @@ void loop(const Scd40Sensor::Reading& reading) {
   showPage(reading);
 #else
   (void)reading;
+#endif
+}
+
+bool setEnabled(bool requestedEnabled) {
+#if OLED_DISPLAY_ENABLED
+  if (!initialized) return false;
+  if (enabled == requestedEnabled) return true;
+
+  display.setPowerSave(requestedEnabled ? 0 : 1);
+  enabled = requestedEnabled;
+  if (enabled) {
+    lastPageAt = millis();
+    showPage(latestReading);
+  }
+  return true;
+#else
+  (void)requestedEnabled;
+  return false;
+#endif
+}
+
+bool isEnabled() {
+#if OLED_DISPLAY_ENABLED
+  return initialized && enabled;
+#else
+  return false;
 #endif
 }
 }

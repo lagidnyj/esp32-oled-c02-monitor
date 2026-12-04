@@ -36,19 +36,41 @@
     <canvas id="chart"></canvas>
   </section>
 
-  <section class="card alt">
-    <label class="lbl" for="alt">Висота над рівнем моря, м</label>
-    <input id="alt" type="number" min="0" max="3000" step="1" inputmode="numeric">
-    <button id="save">Зберегти</button>
-    <div id="msg"></div>
-  </section>
+  <div class="control-grid">
+    <section class="card alt">
+      <label class="lbl" for="alt">Висота над рівнем моря, м</label>
+      <input id="alt" type="number" min="0" max="3000" step="1" inputmode="numeric">
+      <button id="save">Зберегти</button>
+      <div id="msg"></div>
+    </section>
 
-  <section class="card alt">
-    <label class="lbl" for="temperatureOffset">Температурна компенсація, °C</label>
-    <input id="temperatureOffset" type="number" min="0" max="20" step="0.1" inputmode="decimal">
-    <button id="saveTemperatureOffset">Зберегти</button>
-    <div id="temperatureOffsetMsg"></div>
-  </section>
+    <section class="card screen-card">
+      <div class="lbl">Екран OLED</div>
+      <label class="oled-toggle">
+        <input id="oledToggle" type="checkbox" checked
+               aria-label="Увімкнути або вимкнути OLED екран">
+        <span class="toggle-ui" aria-hidden="true"></span>
+        <span id="oledState">Увімкнено</span>
+      </label>
+      <div id="oledMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card alt">
+      <label class="lbl" for="temperatureOffset">Температурна компенсація, °C</label>
+      <input id="temperatureOffset" type="number" min="0" max="20" step="0.1" inputmode="decimal">
+      <button id="saveTemperatureOffset">Зберегти</button>
+      <div id="temperatureOffsetMsg"></div>
+    </section>
+
+    <section class="card copilot-card">
+      <span class="copilot-icon" aria-hidden="true">✦</span>
+      <div>
+        <div class="lbl">Авторство</div>
+        <p>Проєкт створено за допомогою</p>
+        <a href="https://github.com/features/copilot">GitHub Copilot</a>
+      </div>
+    </section>
+  </div>
 
   <nav class="links">
     <a href="/fs">LittleFS files</a>
@@ -60,6 +82,7 @@
 const API = '/api/data';       // GET  -> telemetry + optional alt, temperatureOffset, sampledAt
 const API_ALT = '/api/altitude'; // POST <- {"alt":185}
 const API_OFFSET = '/api/temperature-offset'; // POST <- {"offset":2.4}
+const API_OLED = '/api/oled'; // POST <- {"enabled":true}
 const EVERY = 30000;           // мс, період опитування
 const MAX = 120;               // точок в історії (~1 год при 30 с)
 const SAMPLE_INTERVAL = 30000;
@@ -72,6 +95,8 @@ let sampleAgeAtResponse = null;
 let sampleResponseAt = 0;
 let deviceTimeAtResponse = null;
 let deviceTimeResponseAt = 0;
+let oledEnabled = true;
+let oledRequestPending = false;
 
 const LEVELS = [
   [800,  0, '😺', 'Повітря чудове'],
@@ -93,6 +118,12 @@ function show(d) {
   if (document.activeElement !== $('temperatureOffset') && d.temperatureOffset != null) {
     $('temperatureOffset').value = Number(d.temperatureOffset).toFixed(1);
   }
+}
+
+function setOledState(enabled) {
+  oledEnabled = enabled;
+  $('oledToggle').checked = enabled;
+  $('oledState').textContent = enabled ? 'Увімкнено' : 'Вимкнено';
 }
 
 async function poll() {
@@ -119,6 +150,11 @@ async function poll() {
     deviceTimeResponseAt = performance.now();
   } else {
     deviceTimeAtResponse = null;
+  }
+
+  if (typeof d.oledEnabled === 'boolean' && !oledRequestPending &&
+      document.activeElement !== $('oledToggle')) {
+    setOledState(d.oledEnabled);
   }
 
   if (!r.ok || d.sensorAvailable === false || d.co2 == null) {
@@ -238,6 +274,29 @@ $('saveTemperatureOffset').onclick = async () => {
     $('temperatureOffsetMsg').textContent = 'Не вдалося зберегти';
   }
 };
+
+$('oledToggle').addEventListener('change', async () => {
+  const previous = oledEnabled;
+  const enabled = $('oledToggle').checked;
+  oledRequestPending = true;
+  $('oledMsg').textContent = 'Застосовую...';
+  try {
+    const r = await fetch(API_OLED, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled })
+    });
+    const d = await r.json();
+    if (!r.ok || typeof d.enabled !== 'boolean') throw 0;
+    setOledState(d.enabled);
+    $('oledMsg').textContent = d.enabled ? 'Екран увімкнено' : 'Екран вимкнено';
+  } catch {
+    setOledState(previous);
+    $('oledMsg').textContent = 'Не вдалося змінити стан екрана';
+  } finally {
+    oledRequestPending = false;
+  }
+});
 
 addEventListener('resize', draw);
 poll();
