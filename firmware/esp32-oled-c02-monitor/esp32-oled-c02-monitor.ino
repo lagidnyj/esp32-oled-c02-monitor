@@ -29,7 +29,7 @@ void loop() {
 
   if (Scd40Sensor::loop(reading)) {
     const String telemetryJson = Scd40Sensor::toJson(reading);
-    FileManager::setTelemetryJson(telemetryJson);
+    FileManager::setTelemetryJson(telemetryJson, reading.sampledAt);
     if (PRINT_JSON) DEBUG_SERIAL.println(telemetryJson);
     CloudReporter::maybeSendUpdate(telemetryJson);
   }

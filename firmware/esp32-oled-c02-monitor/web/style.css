@@ -95,6 +95,15 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
 
 canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
 
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  padding: 2px 0;
+  font-size: .9rem;
+}
+.links a { color: var(--dim); }
+
 .alt { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .alt label { flex: 1 1 100%; }
 .alt input {

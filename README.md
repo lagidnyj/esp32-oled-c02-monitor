@@ -16,26 +16,80 @@ compiled image fits an OTA slot.
 The SCD40 uses hardware I2C on SDA GPIO 8 and SCL GPIO 9 at address `0x62`.
 The OLED uses SDA GPIO 5, SCL GPIO 6, and address `0x3C`; it uses U8g2
 software-I2C because the ESP32-C3 has one hardware I2C controller, which stays
-dedicated to the sensor. The sensor's periodic-measurement mode produces a new
-reading about every five seconds; the firmware checks data-ready status every
-250 ms and reads CO2, temperature, and relative humidity when available. The
-OLED rotates through Wi-Fi/AP status, cloud POST status, and those three
-readings every two seconds.
+dedicated to the sensor. The sensor's low-power periodic-measurement mode
+produces a new reading about every 30 seconds; the firmware checks data-ready
+status every 250 ms and reads CO2, temperature, and relative humidity when
+available. The OLED rotates through Wi-Fi/AP status, cloud POST status, and
+those three readings every two seconds.
 
-On first boot, connect to the password-protected `SCD40-<suffix>` setup AP and
-open `http://192.168.4.1/wifi` to configure Wi-Fi. When connected, the device
-serves `web/index.html` and `web/style.css` from LittleFS at `/`. Both assets
-are embedded in `WebAssets.h`, installed when missing at startup, and restored
-after a browser deletion on the next restart. File management is available at
-`/fs`.
+### Wi-Fi transmit power
 
-`GET /api/data` returns `co2`, `t`, and `h`; once sensor data is available, it
-includes the saved `alt` value when an altitude is configured. `POST /api/altitude`
-accepts an integer `alt` from 0 to 3000 meters, stops periodic measurement,
-sets the sensor altitude, then restarts measurement. The setting is stored in
-ESP32 NVS via
-`Preferences` and reapplied before periodic measurement starts after reboot.
-The page polls every five seconds and keeps up to 720 history points.
+The ESP32 Arduino `WiFi.setTxPower()` API takes a named `wifi_power_t` preset,
+not an arbitrary dBm number. The ESP32 Arduino core 3.1.3 provides these
+choices:
+
+`WIFI_POWER_21dBm`, `WIFI_POWER_20_5dBm`, `WIFI_POWER_20dBm`,
+`WIFI_POWER_19_5dBm`, `WIFI_POWER_19dBm`, `WIFI_POWER_18_5dBm`,
+`WIFI_POWER_17dBm`, `WIFI_POWER_15dBm`, `WIFI_POWER_13dBm`,
+`WIFI_POWER_11dBm`, `WIFI_POWER_8_5dBm`, `WIFI_POWER_7dBm`,
+`WIFI_POWER_5dBm`, `WIFI_POWER_2dBm`, and `WIFI_POWER_MINUS_1dBm`.
+
+The actual transmit power may be limited by the chip and regional settings, so
+a higher preset does not guarantee a stronger or more reliable connection.
+Some hardware can become unstable at high settings. On this project the
+ESP32-C3 Super Mini board with OLED has shown instability at 19.5 dBm and has
+worked in roughly the 11–15 dBm range. That is an observation for this board,
+not a general limit for ESP32 devices. The firmware intentionally selects
+`WIFI_POWER_11dBm`.
+
+On first boot, connect to the setup Wi-Fi network named `SCD40-<suffix>`. Its
+password is `Air-<same-suffix>`; for example, if the SSID ends in `12AB34`,
+the password is `Air-12AB34`. The six-character suffix is unique to the board.
+The exact SSID and password are also printed to the serial monitor when the AP
+starts. Then open `http://192.168.4.1/wifi` to configure Wi-Fi. When connected,
+the device serves `web/index.html` and `web/style.css` from LittleFS at `/`.
+Both assets are embedded in `WebAssets.h`, installed when missing at startup,
+and restored after a browser deletion on the next restart. File management is
+available at `/fs`.
+
+`GET /api/data` returns `co2`, `t`, and `h`; it includes `alt` when configured,
+the sensor's `temperatureOffset` in degrees Celsius, and a `sampledAt` uptime
+timestamp used to distinguish new readings. `POST /api/altitude` accepts an
+integer `alt` from 0 to 3000 meters; `POST /api/temperature-offset` accepts an
+`offset` from 0 to 20 °C in 0.1 °C increments. Both settings are applied while
+the sensor is idle, stored in ESP32 NVS via `Preferences`, and reapplied before
+low-power periodic measurement starts after reboot. If no temperature-offset
+override is stored, the firmware reads the sensor's current offset while idle.
+The page polls every 30 seconds and records only readings with a new sensor
+sample timestamp, keeping up to 120 points (about one hour). Links at the
+bottom of the page open the LittleFS file browser and Wi-Fi setup.
+
+### Adjusting the SCD40 temperature offset
+
+Make this adjustment after installing the sensor in its final enclosure and
+letting it warm up in the selected low-power mode. Put a trusted thermometer
+close to the SCD40, allow both readings to settle, then compare them. Avoid
+changing the setting while the device is still warming up; the enclosure and
+electronics can affect the sensor temperature.
+
+The web field shows the offset currently used by the sensor. You can also read
+it in the `temperatureOffset` field of `GET /api/data`. If no value has been
+saved in NVS yet, the firmware reads the sensor's current offset while
+measurement is stopped and displays that value.
+
+Enter the **total offset** to use, not just the difference you measured. For
+example, if the current offset is 4.0 °C, the monitor reads 24.0 °C, and the
+reference thermometer reads 22.8 °C, the monitor is 1.2 °C high. Increase the
+current offset by 1.2 °C and save 5.2 °C. If the monitor reads lower than the
+reference, reduce the current offset by that difference. Recheck after the
+next readings settle; small adjustments are fine. The setting accepts 0 to
+20 °C in 0.1 °C increments.
+
+SCD40 offset read and write commands only work while the sensor is idle. When
+you save, the firmware briefly stops measurement, applies the new offset, then
+restarts low-power measurement automatically. This offset corrects the
+temperature reading and also affects the reported relative humidity; it does
+not adjust CO2. The selected value is saved in NVS and restored at startup.
 
 OTA is available at `/update` after replacing `OTA_PASSWORD` in `AppConfig.h`
 with a password of at least 16 characters. Cloud reporting is disabled by

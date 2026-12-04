@@ -15,4 +15,6 @@ void begin();
 bool loop(Reading& reading);
 String toJson(const Reading& reading);
 bool setAltitude(uint16_t altitudeMeters);
+bool setTemperatureOffset(float temperatureOffsetC);
+bool getTemperatureOffset(float& temperatureOffsetC);
 }

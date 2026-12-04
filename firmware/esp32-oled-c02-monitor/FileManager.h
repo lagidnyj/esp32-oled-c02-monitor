@@ -5,5 +5,5 @@
 namespace FileManager {
 void begin();
 void loop();
-void setTelemetryJson(const String& telemetryJson);
+void setTelemetryJson(const String& telemetryJson, uint32_t sampledAt);
 }

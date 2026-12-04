@@ -5,6 +5,7 @@
 #include <LittleFS.h>
 #include <Update.h>
 #include <WebServer.h>
+#include <math.h>
 #include <string.h>
 
 #include "AppConfig.h"
@@ -19,6 +20,7 @@ File uploadFile;
 bool uploadFailed = false;
 String uploadError;
 String telemetryJson = "{}";
+uint32_t telemetrySampledAt = 0;
 bool telemetryAvailable = false;
 
 String htmlEscape(const String& value) {
@@ -159,7 +161,22 @@ void handleTelemetry() {
                 "{\"error\":\"Sensor data is not available yet.\"}");
     return;
   }
-  server.send(200, "application/json", telemetryJson);
+  DynamicJsonDocument response(256);
+  const DeserializationError parseError =
+      deserializeJson(response, telemetryJson);
+  if (parseError) {
+    server.send(500, "application/json",
+                "{\"error\":\"Could not prepare sensor data.\"}");
+    return;
+  }
+  response["sampledAt"] = telemetrySampledAt;
+  float temperatureOffsetC = 0.0f;
+  if (Scd40Sensor::getTemperatureOffset(temperatureOffsetC)) {
+    response["temperatureOffset"] = temperatureOffsetC;
+  }
+  String responseJson;
+  serializeJson(response, responseJson);
+  server.send(200, "application/json", responseJson);
 }
 
 void handleAltitudeUpdate() {
@@ -187,6 +204,35 @@ void handleAltitudeUpdate() {
 
   server.send(200, "application/json",
               "{\"alt\":" + String(altitude) + "}");
+}
+
+void handleTemperatureOffsetUpdate() {
+  DynamicJsonDocument request(128);
+  const DeserializationError parseError =
+      deserializeJson(request, server.arg("plain"));
+  if (parseError || !request["offset"].is<float>()) {
+    server.send(400, "application/json",
+                "{\"error\":\"Request body must contain a numeric offset.\"}");
+    return;
+  }
+
+  const float offsetC = request["offset"].as<float>();
+  const float offsetTenths = offsetC * 10.0f;
+  if (!isfinite(offsetC) || offsetC < 0.0f || offsetC > 20.0f ||
+      fabsf(offsetTenths - roundf(offsetTenths)) > 0.001f) {
+    server.send(400, "application/json",
+                "{\"error\":\"offset must be 0 to 20 C in 0.1 C increments.\"}");
+    return;
+  }
+
+  if (!Scd40Sensor::setTemperatureOffset(offsetC)) {
+    server.send(500, "application/json",
+                "{\"error\":\"SCD40 temperature offset update failed.\"}");
+    return;
+  }
+
+  server.send(200, "application/json",
+              "{\"temperatureOffset\":" + String(offsetC, 1) + "}");
 }
 
 void handleFileList() {
@@ -395,6 +441,8 @@ void begin() {
   server.on("/fdata", HTTP_GET, handleTelemetry);
   server.on("/api/data", HTTP_GET, handleTelemetry);
   server.on("/api/altitude", HTTP_POST, handleAltitudeUpdate);
+  server.on("/api/temperature-offset", HTTP_POST,
+            handleTemperatureOffsetUpdate);
   server.on("/fs", HTTP_GET, handleFileList);
   server.on("/fs/view", HTTP_GET, handleFileView);
   server.on("/fs/download", HTTP_GET, handleFileDownload);
@@ -408,8 +456,9 @@ void loop() {
   server.handleClient();
 }
 
-void setTelemetryJson(const String& value) {
+void setTelemetryJson(const String& value, uint32_t sampledAt) {
   telemetryJson = value;
+  telemetrySampledAt = sampledAt;
   telemetryAvailable = true;
 }
 }

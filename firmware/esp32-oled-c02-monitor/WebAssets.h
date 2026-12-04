@@ -40,16 +40,30 @@ static const char WEB_INDEX_HTML[] = R"SCDHTML(<!doctype html>
     <button id="save">Зберегти</button>
     <div id="msg"></div>
   </section>
+
+  <section class="card alt">
+    <label class="lbl" for="temperatureOffset">Температурна компенсація, °C</label>
+    <input id="temperatureOffset" type="number" min="0" max="20" step="0.1" inputmode="decimal">
+    <button id="saveTemperatureOffset">Зберегти</button>
+    <div id="temperatureOffsetMsg"></div>
+  </section>
+
+  <nav class="links">
+    <a href="/fs">LittleFS files</a>
+    <a href="/wifi">Wi-Fi setup</a>
+  </nav>
 </main>
 
 <script>
-const API = '/api/data';       // GET  -> {"co2":612,"t":22.4,"h":41.3,"alt":185}
+const API = '/api/data';       // GET  -> telemetry + optional alt, temperatureOffset, sampledAt
 const API_ALT = '/api/altitude'; // POST <- {"alt":185}
-const EVERY = 5000;            // мс, період опитування
-const MAX = 720;               // точок в історії (~1 год при 5 с)
+const API_OFFSET = '/api/temperature-offset'; // POST <- {"offset":2.4}
+const EVERY = 30000;           // мс, період опитування
+const MAX = 120;               // точок в історії (~1 год при 30 с)
 
 const $ = id => document.getElementById(id);
 const hist = [];
+let lastSampledAt = null;
 
 const LEVELS = [
   [800,  0, '😺', 'Повітря чудове'],
@@ -68,6 +82,9 @@ function show(d) {
   $('h').textContent = Math.round(d.h);
   $('mark').style.left = Math.min(100, Math.max(0, (d.co2 - 400) / 16)) + '%';
   if (document.activeElement !== $('alt') && d.alt != null) $('alt').value = d.alt;
+  if (document.activeElement !== $('temperatureOffset') && d.temperatureOffset != null) {
+    $('temperatureOffset').value = Number(d.temperatureOffset).toFixed(1);
+  }
 }
 
 async function poll() {
@@ -76,9 +93,12 @@ async function poll() {
     const d = await r.json();
     $('st').className = 'dot ok';
     show(d);
-    hist.push(d.co2);
-    if (hist.length > MAX) hist.shift();
-    draw();
+    if (d.sampledAt !== lastSampledAt) {
+      hist.push(d.co2);
+      if (hist.length > MAX) hist.shift();
+      lastSampledAt = d.sampledAt;
+      draw();
+    }
   } catch {
     $('st').className = 'dot';
   }
@@ -126,6 +146,26 @@ $('save').onclick = async () => {
     $('msg').textContent = 'Збережено';
   } catch {
     $('msg').textContent = 'Не вдалося зберегти';
+  }
+};
+
+$('saveTemperatureOffset').onclick = async () => {
+  const offset = Number($('temperatureOffset').value);
+  if (!Number.isFinite(offset) || offset < 0 || offset > 20 ||
+      Math.abs(offset * 10 - Math.round(offset * 10)) > 0.001) {
+    $('temperatureOffsetMsg').textContent = 'Введіть значення від 0 до 20 °C з кроком 0.1 °C';
+    return;
+  }
+  try {
+    const r = await fetch(API_OFFSET, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ offset })
+    });
+    if (!r.ok) throw 0;
+    $('temperatureOffsetMsg').textContent = 'Збережено';
+  } catch {
+    $('temperatureOffsetMsg').textContent = 'Не вдалося зберегти';
   }
 };
 
@@ -233,6 +273,15 @@ h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
 .num small { font-size: .9rem; color: var(--dim); margin-left: 3px; }
 
 canvas { display: block; width: 100%; height: 180px; margin-top: 8px; }
+
+.links {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  padding: 2px 0;
+  font-size: .9rem;
+}
+.links a { color: var(--dim); }
 
 .alt { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .alt label { flex: 1 1 100%; }
